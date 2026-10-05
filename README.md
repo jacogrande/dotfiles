@@ -37,6 +37,8 @@ ln -s ~/.config/dotfiles/kitty ~/.config/kitty
 
 # Starship
 ln -s ~/.config/dotfiles/starship.toml ~/.config/starship.toml
+ln -s ~/.config/dotfiles/claude/settings.json ~/.claude/settings.json
+ln -s ~/.config/dotfiles/codex/hooks.json ~/.codex/hooks.json
 ```
 
 ### 5. Configure your shell

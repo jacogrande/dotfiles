@@ -1,0 +1,29 @@
+{
+  "description": "Mark the kitty tab with the agent's state (see ~/.config/kitty/agent-tab-state.sh)",
+  "hooks": {
+    "SessionStart": [
+      { "matcher": "*", "hooks": [ { "type": "command", "command": "bash /home/jackson/.config/kitty/agent-tab-state.sh clear", "timeout": 5 } ] }
+    ],
+    "UserPromptSubmit": [
+      { "hooks": [ { "type": "command", "command": "bash /home/jackson/.config/kitty/agent-tab-state.sh working", "timeout": 5 } ] }
+    ],
+    "PostToolUse": [
+      { "matcher": "*", "hooks": [ { "type": "command", "command": "bash /home/jackson/.config/kitty/agent-tab-state.sh working", "timeout": 5 } ] }
+    ],
+    "PermissionRequest": [
+      { "matcher": "*", "hooks": [ { "type": "command", "command": "bash /home/jackson/.config/kitty/agent-tab-state.sh input", "timeout": 5 } ] }
+    ],
+    "PreToolUse": [
+      { "matcher": "request_user_input", "hooks": [ { "type": "command", "command": "bash /home/jackson/.config/kitty/agent-tab-state.sh input", "timeout": 5 } ] }
+    ],
+    "Stop": [
+      { "hooks": [ { "type": "command", "command": "bash /home/jackson/.config/kitty/agent-tab-state.sh done", "timeout": 5 } ] }
+    ],
+    "Interrupt": [
+      { "hooks": [ { "type": "command", "command": "bash /home/jackson/.config/kitty/agent-tab-state.sh done", "timeout": 2 } ] }
+    ],
+    "SessionEnd": [
+      { "hooks": [ { "type": "command", "command": "bash /home/jackson/.config/kitty/agent-tab-state.sh clear", "timeout": 2 } ] }
+    ]
+  }
+}
