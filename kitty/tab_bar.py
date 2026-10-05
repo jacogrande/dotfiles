@@ -1,4 +1,5 @@
 # pyright: reportMissingImports=false
+import re
 from datetime import datetime
 from kitty.boss import get_boss
 from kitty.fast_data_types import Screen, add_timer, get_options
@@ -218,6 +219,46 @@ def draw_tab_horizontal(
     return screen.cursor.x
 
 
+# ---- agent state (set by agent-tab-state.sh via kitty user var `agent_state`) ----
+# A tab shows the strongest state among its windows: input > working > done.
+AGENT_STATE_RANK = {"input": 3, "working": 2, "done": 1}
+AGENT_SPINNER = "◐◓◑◒"
+AGENT_INPUT_GLYPH = "●"
+AGENT_DONE_GLYPH = "✓"
+AGENT_ANIM_INTERVAL = 0.35  # seconds; spinner step and attention pulse
+# Claude Code writes its own status glyph into the window title; drop it when
+# we have our own state so the two never stack.
+AGENT_TITLE_GLYPH_RE = re.compile(r"^[✳◐◓◑◒●✓] ")
+
+agent_attention_bg = _color(opts.color1, opts.foreground)
+agent_attention_fg = _color(opts.background, opts.background)
+agent_done_fg = _color(opts.color2, opts.foreground)
+
+_agent_tick = 0
+_agent_timer = None
+
+
+def _agent_state_for_tab(tab_id: int):
+    tab = get_boss().tab_for_id(tab_id)
+    if tab is None:
+        return None
+    best = None
+    for w in tab:
+        st = w.user_vars.get("agent_state")
+        if st in AGENT_STATE_RANK and (best is None or AGENT_STATE_RANK[st] > AGENT_STATE_RANK[best]):
+            best = st
+    return best
+
+
+def _agent_tick_cb(_):
+    """Repaint the tab bar only while something is animated."""
+    global _agent_tick
+    _agent_tick += 1
+    for tm in get_boss().os_window_map.values():
+        if any(w.user_vars.get("agent_state") in ("working", "input") for tab in tm for w in tab):
+            tm.mark_tab_bar_dirty()
+
+
 def draw_tab_vertical(
     draw_data: DrawData,
     screen: Screen,
@@ -228,21 +269,49 @@ def draw_tab_vertical(
     is_last: bool,
     extra_data: ExtraData,
 ) -> int:
-    """One full-width powerline pill per row: ' ' + title padded to fill + ' ' + round cap.
+    """One full-width powerline pill per row: ' ' + [state glyph] + title padded to fill + ' ' + round cap.
 
     kitty's built-in powerline drawer caps the title at tab_title_max_length while
     sizing the sidebar at tab_title_max_length + 8, so it can never fill the bar.
     This drawer ignores the cap and pads/truncates to the sidebar width instead.
     """
+    global _agent_timer
+    if _agent_timer is None:
+        _agent_timer = add_timer(_agent_tick_cb, AGENT_ANIM_INTERVAL, True)
+
+    state = _agent_state_for_tab(tab.tab_id)
     tab_bg = screen.cursor.bg
+    tab_fg = screen.cursor.fg
+    glyph_fg = tab_fg
+    glyph = ""
+    title = apply_title_template(draw_data, tab, index, 0)
+    if state:
+        title = AGENT_TITLE_GLYPH_RE.sub("", title, count=1)
+    if state == "input":
+        glyph = AGENT_INPUT_GLYPH
+        if _agent_tick % 2 == 0:  # pulse between attention color and the tab's own color
+            tab_bg, tab_fg = agent_attention_bg, agent_attention_fg
+        glyph_fg = tab_fg
+    elif state == "working":
+        glyph = AGENT_SPINNER[_agent_tick % len(AGENT_SPINNER)]
+    elif state == "done":
+        glyph = AGENT_DONE_GLYPH
+        glyph_fg = agent_done_fg
+
     default_bg = as_rgb(int(draw_data.default_bg))
     width = screen.columns
     text_end = width - 2  # leave room for trailing ' ' + separator
     screen.cursor.x = 0
     screen.cursor.bg = tab_bg
+    screen.cursor.fg = tab_fg
     screen.draw(" ")
-    draw_attributed_string(apply_title_template(draw_data, tab, index, text_end - 1), screen)
+    if glyph:
+        screen.cursor.fg = glyph_fg
+        screen.draw(glyph + " ")
+        screen.cursor.fg = tab_fg
+    draw_attributed_string(title, screen)
     screen.cursor.bg = tab_bg
+    screen.cursor.fg = tab_fg
     if screen.cursor.x > text_end:
         screen.cursor.x = text_end - 1
         screen.draw("…")
