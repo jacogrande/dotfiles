@@ -1,4 +1,4 @@
 ---@type ChadrcConfig 
  local M = {}
- M.ui = {theme = 'github_light'}
+ M.ui = {theme = 'github_dark'}
  return M

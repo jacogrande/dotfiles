@@ -1,0 +1,21 @@
+{
+  "ink": "#1f1c16",
+  "inkMuted": "#6b6455",
+  "surface": "#f5efe0",
+  "cream": "#e9e0cb",
+  "blueP": "#b7dcd8",
+  "blue": "#3e6e63",
+  "accent": "#c2572f",
+  "font": "JetBrainsMono Nerd Font Propo",
+  "mono": "JetBrainsMono Nerd Font Propo",
+  "bar": "menubar",
+  "flat": true,
+  "radius": 0,
+  "borderWidth": 2,
+  "borderColor": "#1a1712",
+  "shadowX": 4,
+  "shadowY": 4,
+  "shadowBlur": 0,
+  "shadowColor": "#1a1712",
+  "barMargin": 24
+}

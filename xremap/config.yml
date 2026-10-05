@@ -1,0 +1,99 @@
+# macOS-style keymap for Linux (xremap, Hyprland build)
+# On a Mac keyboard: Cmd registers as Super, Option as Alt.
+# Strategy: Cmd+<key> becomes Ctrl+<key> for GUI apps, so every app answers
+# to Mac muscle memory. kitty is excluded — it maps cmd natively and
+# Ctrl+C must remain SIGINT. Hyprland keeps Cmd for WM verbs that macOS
+# also gives to Cmd (Q, Space, Tab, H, `) — see KEYBINDINGS.md.
+
+keymap:
+  - name: spaces-and-mission-control (all apps)
+    # exact_match: without it xremap matches loosely — extra held modifiers are
+    # forwarded, so e.g. Ctrl+Shift+Left (text selection) would trip C-left.
+    exact_match: true
+    remap:
+      # macOS switches Spaces with Ctrl+arrows; forward to Hyprland's workspace binds
+      C-left: Super-C-left
+      C-right: Super-C-right
+      # Ctrl+Up = Mission Control -> window switcher
+      C-up: Super-tab
+      # Cmd+` cycles the active app's windows (macOS behavior).
+      # Rewritten so hyprshell's hardcoded Super+grave bind never fires;
+      # Super+Ctrl+grave runs hypr/scripts/cycle-same-app.sh
+      Super-grave: Super-C-grave
+
+  - name: cmd-shortcuts (GUI apps only)
+    # exact_match: loose matching let Cmd+Ctrl+<key> trip the bare Cmd+<key>
+    # rules (Cmd+Ctrl+T became Ctrl+T outside kitty, eating the theme wheel
+    # and Cmd+Shift+1..3 workspace binds). Shifted variants that should remap
+    # are all listed explicitly below, so exact matching loses nothing.
+    exact_match: true
+    application:
+      not: [kitty]
+    remap:
+      # clipboard & editing
+      Super-a: C-a
+      Super-c: C-c
+      Super-v: C-v
+      Super-x: C-x
+      Super-z: C-z
+      Super-Shift-z: C-Shift-z
+      # find / addressing
+      Super-f: C-f
+      Super-g: C-g
+      Super-l: C-l
+      Super-r: C-r
+      # tabs & windows
+      Super-t: C-t
+      Super-Shift-t: C-Shift-t
+      Super-w: C-w
+      Super-n: C-n
+      Super-Shift-n: C-Shift-n
+      Super-1: C-1
+      Super-2: C-2
+      Super-3: C-3
+      Super-4: C-4
+      Super-5: C-5
+      Super-6: C-6
+      Super-7: C-7
+      Super-8: C-8
+      Super-9: C-9
+      Super-0: C-0
+      # zoom
+      Super-minus: C-minus
+      Super-equal: C-equal
+      # tab cycling (Cmd+Shift+[ / ]) and history (Cmd+[ / ])
+      Super-Shift-leftbrace: C-Shift-tab
+      Super-Shift-rightbrace: C-tab
+      Super-leftbrace: M-left
+      Super-rightbrace: M-right
+      # files & documents
+      Super-s: C-s
+      Super-Shift-s: C-Shift-s
+      Super-o: C-o
+      Super-p: C-p
+      # formatting & misc
+      Super-b: C-b
+      Super-i: C-i
+      Super-u: C-u
+      Super-k: C-k
+      Super-j: C-j
+      Super-d: C-d
+      Super-e: C-e
+      Super-slash: C-slash
+      # Cmd+. cancels, like Esc
+      Super-dot: esc
+      # text navigation: Cmd = line/document, Option = word
+      Super-left: home
+      Super-right: end
+      Super-up: C-home
+      Super-down: C-end
+      Super-Shift-left: Shift-home
+      Super-Shift-right: Shift-end
+      Super-Shift-up: C-Shift-home
+      Super-Shift-down: C-Shift-end
+      Super-backspace: [Shift-home, backspace]
+      M-left: C-left
+      M-right: C-right
+      M-Shift-left: C-Shift-left
+      M-Shift-right: C-Shift-right
+      M-backspace: C-backspace

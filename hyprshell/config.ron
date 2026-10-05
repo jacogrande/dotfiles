@@ -1,0 +1,21 @@
+// hyprshell — macOS-style Cmd+Tab switcher
+// switch = Cmd+Tab: all windows, MRU order, release Super to commit.
+// Cmd+` (same-app cycling) is NOT hyprshell: xremap rewrites Super+grave to
+// Super+Ctrl+grave -> hypr/scripts/cycle-same-app.sh, because hyprshell
+// hardcodes Super+grave as "open switch reversed" (and switch_2 is a
+// parsed-but-unimplemented stub as of 4.10.8).
+// Styling lives in styles.css; blur comes from Hyprland layerrules.
+(
+    version: 4,
+    windows: (
+        scale: 4.0,
+        items_per_row: 10,
+        switch: (
+            modifier: "super",
+            key: "Tab",
+            filter_by: [],              // all windows, all workspaces — like macOS
+            exclude_workspaces: "special:.*", // don't cycle hidden (Cmd+H) windows
+            kill_key: 'q',
+        ),
+    ),
+)

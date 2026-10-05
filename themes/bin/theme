@@ -1,0 +1,236 @@
+#!/usr/bin/env bash
+# theme — profile switcher for the Seaglass rice.
+#
+#   theme list            list available profiles (* marks current)
+#   theme get             print the current profile name (exit 1 if none)
+#   theme set <profile>   switch to a profile (idempotent; re-applies if current)
+#
+# State is a single symlink: $THEME_ROOT/current -> profiles/<name>.
+# Swaps are atomic (ln to temp + rename) and serialized with flock, so a
+# double-fired hotkey can never interleave two switch pipelines.
+#
+# Test seams (see tests/theme_test.sh): THEME_ROOT relocates all state;
+# THEME_NOCTALIA / THEME_HYPRCTL substitute the external commands.
+
+set -euo pipefail
+
+: "${THEME_ROOT:=$HOME/.config/themes}"
+: "${THEME_NOCTALIA:=noctalia}"
+: "${THEME_HYPRCTL:=hyprctl}"
+: "${THEME_MAGICK:=magick}"
+: "${THEME_KITTY_LOOK:=$HOME/.config/kitty/themes/look.conf}"
+: "${THEME_PKILL:=pkill}"
+: "${THEME_CHADRC:=$HOME/.config/dotfiles/nvim/lua/custom/chadrc.lua}"
+: "${THEME_NVIM_SOCKET_DIRS:=${XDG_RUNTIME_DIR:-/run/user/$(id -u)} $HOME/.local/state/nvim /tmp}"
+
+PROFILES_DIR="$THEME_ROOT/profiles"
+CURRENT_LINK="$THEME_ROOT/current"
+STATE_DIR="$THEME_ROOT/state"
+LOCK_FILE="$THEME_ROOT/.lock"
+
+die() { printf 'theme: %s\n' "$*" >&2; exit 1; }
+
+# ---- pure queries -----------------------------------------------------------
+
+list_profiles() {
+    local d
+    for d in "$PROFILES_DIR"/*/; do
+        [ -f "$d/profile.json" ] && basename "$d"
+    done
+}
+
+current_profile() {
+    [ -L "$CURRENT_LINK" ] || return 1
+    basename "$(readlink "$CURRENT_LINK")"
+}
+
+profile_dir() {  # <name> -> absolute dir, or die
+    local name=$1
+    [ -n "$name" ] || die "usage: theme set <profile>"
+    local dir="$PROFILES_DIR/$name"
+    [ -f "$dir/profile.json" ] \
+        || die "unknown profile '$name' (have: $(list_profiles | paste -sd' ' -))"
+    printf '%s' "$dir"
+}
+
+profile_field() {  # <dir> <key> [default]
+    jq -r --arg k "$2" --arg def "${3:-}" '.[$k] // $def' "$1/profile.json"
+}
+
+glass_accent() {  # <dir> -> accent hex from look.json, or white
+    if [ -f "$1/look.json" ]; then
+        jq -r '.accent // "#ffffff"' "$1/look.json"
+    else
+        printf '#ffffff'
+    fi
+}
+
+# ---- side effects -----------------------------------------------------------
+
+swap_current() {  # <name> — atomic symlink replace
+    local tmp="$THEME_ROOT/.current.tmp.$$"
+    ln -s "profiles/$1" "$tmp"
+    mv -T "$tmp" "$CURRENT_LINK"
+}
+
+apply_noctalia() {  # <dir> — wallpaper + mode + template fan-out
+    local dir=$1 mode wallpaper
+    mode=$(profile_field "$dir" mode light)
+    wallpaper=$(profile_field "$dir" wallpaper)
+
+    "$THEME_NOCTALIA" msg theme-mode-set "$mode" >/dev/null
+    if [ -n "$wallpaper" ] && [ -f "$wallpaper" ]; then
+        "$THEME_NOCTALIA" msg wallpaper-set "$wallpaper" >/dev/null
+    else
+        printf 'theme: warning: wallpaper not found: %s\n' "$wallpaper" >&2
+    fi
+    "$THEME_NOCTALIA" msg templates-apply >/dev/null
+}
+
+publish_look_state() {  # <dir> — atomically publish look.json so the
+    # Quickshell surfaces (glassbar/glasstab FileView watchers) recolor live.
+    # The published file is ALWAYS defaults ⊕ profile overrides: JsonAdapter
+    # keeps stale values for keys missing from a reload, so every key must be
+    # explicitly present or one profile's structure leaks into the next.
+    # Watchers must never see a half-written file, hence write-temp + rename.
+    local defaults="$THEME_ROOT/look-defaults.json"
+    local tmp="$STATE_DIR/.look.tmp.$$"
+    mkdir -p "$STATE_DIR"
+    if [ -f "$defaults" ] && [ -f "$1/look.json" ]; then
+        jq -s '.[0] * .[1]' "$defaults" "$1/look.json" > "$tmp"
+    elif [ -f "$1/look.json" ]; then
+        cp "$1/look.json" "$tmp"
+    elif [ -f "$defaults" ]; then
+        cp "$defaults" "$tmp"
+    else
+        return 0
+    fi
+    mv -T "$tmp" "$STATE_DIR/look.json"
+}
+
+publish_kitty_look() {  # <dir> — structural kitty fragment (opacity, padding).
+    # Profiles without one get the baseline values, so switching away from a
+    # structural theme always resets kitty to stock.
+    local out="$THEME_KITTY_LOOK" tmp
+    [ -d "$(dirname "$out")" ] || return 0
+    tmp="$(dirname "$out")/.look.conf.tmp.$$"
+    if [ -f "$1/kitty-look.conf" ]; then
+        cp "$1/kitty-look.conf" "$tmp"
+    else
+        printf '# theme look: baseline\nbackground_opacity 0.96\nwindow_padding_width 16\ntab_bar_style powerline\ntab_powerline_style round\n' > "$tmp"
+    fi
+    mv -T "$tmp" "$out"
+    "$THEME_PKILL" -USR1 -x kitty 2>/dev/null || true
+}
+
+apply_hyprland() {  # borders/rounding/blur via the profile's hypr-style.lua,
+    # picked up by decorations.lua on reload. Binds are never touched.
+    command -v "$THEME_HYPRCTL" >/dev/null 2>&1 || return 0
+    "$THEME_HYPRCTL" reload >/dev/null 2>&1 \
+        || printf 'theme: warning: hyprctl reload failed\n' >&2
+}
+
+apply_nvim() {  # <dir> — NvChad theme: persist in chadrc, push to live instances
+    local nvtheme
+    nvtheme=$(profile_field "$1" nvim_theme)
+    [ -n "$nvtheme" ] && [ -f "$THEME_CHADRC" ] || return 0
+    sed -i "s/M\.ui = {theme = '[^']*'}/M.ui = {theme = '$nvtheme'}/" "$THEME_CHADRC"
+    push_nvim_instances "$nvtheme"
+}
+
+push_nvim_instances() {  # <nvchad-theme> — best-effort recolor over nvim sockets
+    command -v socat >/dev/null 2>&1 || return 0
+    local lua="vim.schedule(function() vim.g.nvchad_theme = '$1'; require('plenary.reload').reload_module('custom.chadrc'); require('base46').load_all_highlights(); vim.api.nvim_exec_autocmds('User', { pattern = 'NvChadThemeReload' }) end)"
+    local dir sock
+    for dir in $THEME_NVIM_SOCKET_DIRS; do
+        [ -d "$dir" ] || continue
+        for sock in "$dir"/nvim*; do
+            [ -S "$sock" ] || continue
+            printf '\x1b:lua %s\r' "$lua" | socat - UNIX-CONNECT:"$sock" 2>/dev/null || true
+        done
+    done
+}
+
+apply_profile() {  # <dir> — every consumer, in order; extended by later slices
+    publish_look_state "$1"   # first: watchers pick it up while the rest runs
+    publish_kitty_look "$1"
+    apply_noctalia "$1"
+    apply_nvim "$1"
+    apply_hyprland
+}
+
+ensure_thumbs() {  # square wallpaper thumbnails for the wheel, cached by mtime
+    command -v "$THEME_MAGICK" >/dev/null 2>&1 || return 0
+    mkdir -p "$STATE_DIR/thumbs"
+    local p dir src out
+    for p in $(list_profiles); do
+        dir="$PROFILES_DIR/$p"
+        src=$(profile_field "$dir" wallpaper)
+        out="$STATE_DIR/thumbs/$p.png"
+        [ -n "$src" ] && [ -f "$src" ] || continue
+        [ "$out" -nt "$src" ] && continue
+        "$THEME_MAGICK" "$src" -resize 512x512^ -gravity center -extent 512x512 \
+            png:"$out.tmp.$$" 2>/dev/null \
+            && mv -T "$out.tmp.$$" "$out" \
+            || rm -f "$out.tmp.$$"
+    done
+}
+
+# ---- commands ---------------------------------------------------------------
+
+cmd_list() {
+    local cur p
+    cur=$(current_profile || true)
+    for p in $(list_profiles); do
+        if [ "$p" = "$cur" ]; then printf '* %s\n' "$p"; else printf '  %s\n' "$p"; fi
+    done
+}
+
+cmd_get() {
+    current_profile || { printf '(none)\n' >&2; exit 1; }
+}
+
+cmd_set() {
+    local name=$1 dir
+    dir=$(profile_dir "$name")
+
+    exec 9>"$LOCK_FILE"
+    flock -w 10 9 || die "another switch is in progress"
+
+    if [ "$(current_profile || true)" = "$name" ]; then
+        printf 'theme: %s already current, re-applying\n' "$name"
+    else
+        swap_current "$name"
+        printf 'theme: switched to %s\n' "$name"
+    fi
+    apply_profile "$dir"
+    ensure_thumbs
+}
+
+cmd_manifest() {
+    # JSON array of all profiles for UI consumers (the glasswheel picker):
+    # [{name, label, mode, accent, wallpaper, thumb}, ...]
+    local p dir thumb first=1
+    printf '['
+    for p in $(list_profiles); do
+        dir="$PROFILES_DIR/$p"
+        [ $first -eq 1 ] || printf ','
+        first=0
+        thumb="$STATE_DIR/thumbs/$p.png"
+        [ -f "$thumb" ] || thumb=""
+        jq -c --arg name "$p" --arg accent "$(glass_accent "$dir")" --arg thumb "$thumb" \
+            '{name: $name, label: (.label // $name), mode: (.mode // "light"),
+              accent: $accent, wallpaper: (.wallpaper // ""), thumb: $thumb}' \
+            "$dir/profile.json"
+    done
+    printf ']\n'
+}
+
+case "${1:-}" in
+    list)     cmd_list ;;
+    get)      cmd_get ;;
+    set)      cmd_set "${2:-}" ;;
+    manifest) cmd_manifest ;;
+    thumbs)   ensure_thumbs ;;
+    *)        die "usage: theme list | get | set <profile> | manifest | thumbs" ;;
+esac

@@ -25,15 +25,24 @@ class SystemThemeWatcher:
         print(f"🎨 Starting theme watcher. Current system theme: {self.current_theme}")
         
     def get_current_theme(self):
-        """Check current macOS appearance setting"""
+        """Check current system appearance setting (macOS or Linux)"""
         try:
-            result = subprocess.run(
-                ["defaults", "read", "-g", "AppleInterfaceStyle"],
-                capture_output=True,
-                text=True,
-                check=False
-            )
-            return "dark" if "Dark" in result.stdout else "light"
+            if sys.platform == "darwin":
+                result = subprocess.run(
+                    ["defaults", "read", "-g", "AppleInterfaceStyle"],
+                    capture_output=True,
+                    text=True,
+                    check=False
+                )
+                return "dark" if "Dark" in result.stdout else "light"
+            else:
+                result = subprocess.run(
+                    ["gsettings", "get", "org.gnome.desktop.interface", "color-scheme"],
+                    capture_output=True,
+                    text=True,
+                    check=False
+                )
+                return "dark" if "dark" in result.stdout.lower() else "light"
         except Exception:
             return "light"  # Default to light if unable to detect
     

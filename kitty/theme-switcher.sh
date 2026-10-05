@@ -108,12 +108,23 @@ NVCHAD_LIGHT_THEMES=(
   "github_light" # Pencil Light
 )
 
-# Check macOS appearance setting
+# Check system appearance setting (macOS or Linux)
 check_dark_mode() {
-  if defaults read -g AppleInterfaceStyle 2>/dev/null | grep -q "Dark"; then
-    return 0
+  if [ "$(uname)" = "Darwin" ]; then
+    if defaults read -g AppleInterfaceStyle 2>/dev/null | grep -q "Dark"; then
+      return 0
+    else
+      return 1
+    fi
   else
-    return 1
+    # Linux: freedesktop color-scheme preference; default to dark if unset
+    local scheme
+    scheme=$(gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null)
+    if [ -z "$scheme" ] || echo "$scheme" | grep -qi "dark"; then
+      return 0
+    else
+      return 1
+    fi
   fi
 }
 
@@ -214,12 +225,37 @@ update_nvchad_theme() {
     local chadrc_path="$HOME/.config/dotfiles/nvim/lua/custom/chadrc.lua"
     
     # Update the theme in chadrc.lua using a more robust sed pattern
-    sed -i '' "s/M\.ui = {theme = '[^']*'}/M.ui = {theme = '$nvchad_theme'}/" "$chadrc_path"
+    # (BSD sed needs -i '', GNU sed needs plain -i)
+    if [ "$(uname)" = "Darwin" ]; then
+      sed -i '' "s/M\.ui = {theme = '[^']*'}/M.ui = {theme = '$nvchad_theme'}/" "$chadrc_path"
+    else
+      sed -i "s/M\.ui = {theme = '[^']*'}/M.ui = {theme = '$nvchad_theme'}/" "$chadrc_path"
+    fi
     
     echo "NvChad theme updated to: $nvchad_theme"
     
     # Find all running neovim instances and update them
     update_running_nvim_instances "$nvchad_theme"
+  fi
+}
+
+# Function to update Claude Code theme in settings.json
+# (replaces the removed `claude config set --global theme` command)
+update_claude_theme() {
+  local mode=$1
+  local settings_path="$HOME/.claude/settings.json"
+
+  if ! command -v jq &> /dev/null || [ ! -f "$settings_path" ]; then
+    return
+  fi
+
+  local tmp
+  tmp=$(mktemp)
+  if jq --arg theme "$mode" '.theme = $theme' "$settings_path" > "$tmp"; then
+    mv "$tmp" "$settings_path"
+    echo "Claude Code theme updated to: $mode"
+  else
+    rm -f "$tmp"
   fi
 }
 
@@ -280,19 +316,21 @@ update_running_nvim_instances() {
       echo "    pip3 install neovim-remote"
     fi
   else
-    # Linux socket paths
-    for socket_dir in "$HOME/.local/state/nvim" "/tmp"; do
-      if [ -d "$socket_dir" ]; then
-        for socket_file in "$socket_dir"/nvim*; do
-          if [ -S "$socket_file" ]; then
-            echo "Updating Neovim instance: $socket_file"
-            if command -v socat &> /dev/null; then
-              printf "\x1b:lua %s\r" "$lua_cmd" | socat - UNIX-CONNECT:"$socket_file" 2>/dev/null || true
-            fi
-          fi
-        done
+    # Linux: nvim puts its default server socket in $XDG_RUNTIME_DIR (nvim.<pid>.<n>);
+    # check legacy locations too, and talk to each via nvim's own RPC client
+    local found=false
+    for socket_file in "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/nvim.*.0 "$HOME/.local/state/nvim"/nvim* /tmp/nvim*; do
+      if [ -S "$socket_file" ]; then
+        found=true
+        echo "Updating Neovim instance: $socket_file"
+        # Redirect all stdio so the nvim client can't send terminal queries
+        # whose replies would leak into the user's input line
+        nvim --server "$socket_file" --remote-send "<C-\\><C-n>:lua $lua_cmd<CR>" </dev/null >/dev/null 2>&1 || true
       fi
     done
+    if [ "$found" = "false" ]; then
+      echo "No running Neovim instances found"
+    fi
   fi
 }
 
@@ -306,14 +344,18 @@ theme_index=0
 # Determine which theme array to search in
 if [ "$1" = "dark" ] || ([ "$1" = "auto" ] && check_dark_mode); then
   SEARCH_THEMES=("${DARK_THEMES[@]}")
+  RESOLVED_MODE="dark"
 elif [ "$1" = "light" ] || ([ "$1" = "auto" ] && ! check_dark_mode); then
   SEARCH_THEMES=("${LIGHT_THEMES[@]}")
+  RESOLVED_MODE="light"
 else
   # Default case - check system setting
   if check_dark_mode; then
     SEARCH_THEMES=("${DARK_THEMES[@]}")
+    RESOLVED_MODE="dark"
   else
     SEARCH_THEMES=("${LIGHT_THEMES[@]}")
+    RESOLVED_MODE="light"
   fi
 fi
 
@@ -352,3 +394,6 @@ fi
 
 # Update NvChad theme
 update_nvchad_theme "$1" "$theme_index"
+
+# Keep Claude Code's theme in sync with the resolved mode
+update_claude_theme "$RESOLVED_MODE"
