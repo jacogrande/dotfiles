@@ -8,17 +8,28 @@ from kitty.tab_bar import (
     ExtraData,
     Formatter,
     TabBarData,
+    apply_title_template,
     as_rgb,
     draw_attributed_string,
+    powerline_symbols,
     draw_title,
 )
 
 opts = get_options()
-icon_fg = as_rgb(color_as_int(opts.color16))
-icon_bg = as_rgb(color_as_int(opts.color8))
-bat_text_color = as_rgb(color_as_int(opts.color15))
-clock_color = as_rgb(color_as_int(opts.color15))
-date_color = as_rgb(color_as_int(opts.color8))
+
+
+def _color(c, fallback):
+    # color16+ have no kitty defaults: at boot, before the noctalia theme
+    # template lands, they are None and would crash the whole module (kitty
+    # then silently falls back to its default tab bar).
+    return as_rgb(color_as_int(c if c is not None else fallback))
+
+
+icon_fg = _color(opts.color16, opts.foreground)
+icon_bg = _color(opts.color8, opts.background)
+bat_text_color = _color(opts.color15, opts.foreground)
+clock_color = _color(opts.color15, opts.foreground)
+date_color = _color(opts.color8, opts.background)
 SEPARATOR_SYMBOL, SOFT_SEPARATOR_SYMBOL = ("", "")
 RIGHT_MARGIN = 1
 REFRESH_TIME = 1
@@ -165,7 +176,7 @@ def get_battery_cells() -> list:
 timer_id = None
 right_status_length = -1
 
-def draw_tab(
+def draw_tab_horizontal(
     draw_data: DrawData,
     screen: Screen,
     tab: TabBarData,
@@ -205,3 +216,55 @@ def draw_tab(
         cells,
     )
     return screen.cursor.x
+
+
+def draw_tab_vertical(
+    draw_data: DrawData,
+    screen: Screen,
+    tab: TabBarData,
+    before: int,
+    max_title_length: int,
+    index: int,
+    is_last: bool,
+    extra_data: ExtraData,
+) -> int:
+    """One full-width powerline pill per row: ' ' + title padded to fill + ' ' + round cap.
+
+    kitty's built-in powerline drawer caps the title at tab_title_max_length while
+    sizing the sidebar at tab_title_max_length + 8, so it can never fill the bar.
+    This drawer ignores the cap and pads/truncates to the sidebar width instead.
+    """
+    tab_bg = screen.cursor.bg
+    default_bg = as_rgb(int(draw_data.default_bg))
+    width = screen.columns
+    text_end = width - 2  # leave room for trailing ' ' + separator
+    screen.cursor.x = 0
+    screen.cursor.bg = tab_bg
+    screen.draw(" ")
+    draw_attributed_string(apply_title_template(draw_data, tab, index, text_end - 1), screen)
+    screen.cursor.bg = tab_bg
+    if screen.cursor.x > text_end:
+        screen.cursor.x = text_end - 1
+        screen.draw("…")
+    if screen.cursor.x < text_end:
+        screen.draw(" " * (text_end - screen.cursor.x))
+    screen.draw(" ")
+    screen.cursor.fg = tab_bg
+    screen.cursor.bg = default_bg
+    screen.draw(powerline_symbols.get(draw_data.powerline_style, (SEPARATOR_SYMBOL, ""))[0])
+    return screen.cursor.x
+
+
+def draw_tab(
+    draw_data: DrawData,
+    screen: Screen,
+    tab: TabBarData,
+    before: int,
+    max_title_length: int,
+    index: int,
+    is_last: bool,
+    extra_data: ExtraData,
+) -> int:
+    if draw_data.tab_bar_edge in ("left", "right"):
+        return draw_tab_vertical(draw_data, screen, tab, before, max_title_length, index, is_last, extra_data)
+    return draw_tab_horizontal(draw_data, screen, tab, before, max_title_length, index, is_last, extra_data)
