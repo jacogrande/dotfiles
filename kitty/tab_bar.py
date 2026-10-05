@@ -1,4 +1,5 @@
 # pyright: reportMissingImports=false
+import os
 import re
 from datetime import datetime
 from kitty.boss import get_boss
@@ -237,6 +238,25 @@ agent_done_fg = _color(opts.color2, opts.foreground)
 _agent_tick = 0
 _agent_timer = None
 
+# ---- tab label: basename of the active window's cwd, never the process title ----
+# Shells, vim and agents all rewrite the window title; we ignore it. A manual
+# rename (set_tab_title / cmd+shift+t) still wins. Home shows as "~".
+HOME = os.path.expanduser("~")
+_last_labels: dict[int, str] = {}
+
+
+def _tab_label(tab_obj, fallback: str) -> str:
+    if tab_obj is None:
+        return fallback
+    if tab_obj.name:
+        return tab_obj.name
+    wd = (tab_obj.get_cwd_of_active_window() or "").rstrip("/")
+    if not wd:
+        return fallback
+    if wd == HOME:
+        return "~"
+    return wd.rsplit("/", 1)[-1]
+
 
 def _agent_state_for_tab(tab_id: int):
     tab = get_boss().tab_for_id(tab_id)
@@ -251,11 +271,19 @@ def _agent_state_for_tab(tab_id: int):
 
 
 def _agent_tick_cb(_):
-    """Repaint the tab bar only while something is animated."""
+    """Repaint a tab bar when something is animated or a tab's cwd label changed."""
     global _agent_tick
     _agent_tick += 1
     for tm in get_boss().os_window_map.values():
-        if any(w.user_vars.get("agent_state") in ("working", "input") for tab in tm for w in tab):
+        dirty = False
+        for tab in tm:
+            if any(w.user_vars.get("agent_state") in ("working", "input") for w in tab):
+                dirty = True
+            label = _tab_label(tab, "")
+            if _last_labels.get(tab.id) != label:
+                _last_labels[tab.id] = label
+                dirty = True
+        if dirty:
             tm.mark_tab_bar_dirty()
 
 
@@ -279,14 +307,13 @@ def draw_tab_vertical(
     if _agent_timer is None:
         _agent_timer = add_timer(_agent_tick_cb, AGENT_ANIM_INTERVAL, True)
 
+    tab_obj = get_boss().tab_for_id(tab.tab_id)
     state = _agent_state_for_tab(tab.tab_id)
     tab_bg = screen.cursor.bg
     tab_fg = screen.cursor.fg
     glyph_fg = tab_fg
     glyph = ""
-    title = apply_title_template(draw_data, tab, index, 0)
-    if state:
-        title = AGENT_TITLE_GLYPH_RE.sub("", title, count=1)
+    title = _tab_label(tab_obj, AGENT_TITLE_GLYPH_RE.sub("", apply_title_template(draw_data, tab, index, 0), count=1))
     if state == "input":
         glyph = AGENT_INPUT_GLYPH
         if _agent_tick % 2 == 0:  # pulse between attention color and the tab's own color
