@@ -16,7 +16,7 @@ Three layers make this work:
 |---|---|
 | `Cmd+C / V / X / A / Z` | copy / paste / cut / select all / undo |
 | `Cmd+T / W / N` | new tab / close / new window |
-| `Cmd+F / L / R / S / O / P` | find / URL bar / reload / save / open / print |
+| `Cmd+F / L / R / S / O / P` | find / URL bar / reload / save / open / print (Vivaldi: see below) |
 | `Cmd+1…9` | switch tabs |
 | `Cmd+←/→`, `Cmd+↑/↓` | line start/end, document top/bottom |
 | `Option+←/→` | jump by word |
@@ -68,6 +68,22 @@ Three layers make this work:
 | `Cmd+Alt+P` | color picker |
 | `Cmd+Alt+Escape` | session panel (logout/reboot) |
 | `Cmd+Alt++ / -` | screen zoom |
+
+## Vivaldi
+
+Applied by `vivaldi/set-shortcuts.py` (quit Vivaldi first; it rewrites
+Preferences on exit). Keys go through xremap, so Cmd+S reaches Vivaldi as Ctrl+S.
+
+| Keys | Action |
+|---|---|
+| `Cmd+S` | toggle sidebar (auto-hide tab bar; it peeks when you hover the edge, like Arc) |
+| `Cmd+Shift+S` | save page as… |
+
+Workspace bookmarks (`vivaldi/mods/workspace-bookmarks.js`, installed by
+`vivaldi/install.sh`): a pinned section above the tabs showing the active
+workspace's bookmarks (stored in Other bookmarks › Workspaces › <name>).
+Drag a tab or link onto it to bookmark; click to focus/open, middle-click for
+a background tab, double-click a title to rename, × to remove, drag to reorder.
 
 ## Terminal (kitty)
 
