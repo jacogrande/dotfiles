@@ -76,19 +76,46 @@ function copy() {
     echo "Copied contents of '$1' to clipboard"
 }
 
-# create a new note in the yggdrasil inbox and open it in vim
-function note() {
-    local notes_dir="$HOME/Projects/yggdrasil/Inbox/Notes"
-    mkdir -p "$notes_dir"
+# open the daily note for a given `date -d` spec in yggdrasil (created from the daily template if missing)
+function _open_daily_note() {
+    local vault="$HOME/Projects/yggdrasil"
+    local day="$(date -d "$1" +%Y-%m-%d)" || return 1
+    local daily_dir="$vault/Inbox/Daily"
+    local template="$vault/System/Schemas/daily-template.md"
+    local file="$daily_dir/$day.md"
+    mkdir -p "$daily_dir"
 
-    local name
-    if [[ $# -gt 0 ]]; then
-        name="$*"
-    else
-        name="$(date +%Y-%m-%d-%H%M%S)"
+    if [[ ! -e "$file" ]]; then
+        if [[ -f "$template" ]]; then
+            # fill in the Templater date tags, since Templater only runs inside Obsidian
+            sed -e "s/<% tp.date.now(\"YYYY-MM-DD dddd\") %>/$(date -d "$day" '+%Y-%m-%d %A')/g" \
+                -e "s/<% tp.date.now(\"YYYY-MM-DD\") %>/$day/g" \
+                "$template" > "$file"
+        else
+            print -u2 "note: template not found at $template, creating empty note"
+            : > "$file"
+        fi
     fi
 
-    nvim "$notes_dir/$name.md"
+    nvim "$file"
+}
+
+# open today's daily note in yggdrasil
+# `note <name>` instead opens a named note in the inbox
+function note() {
+    if [[ $# -gt 0 ]]; then
+        local notes_dir="$HOME/Projects/yggdrasil/Inbox/Notes"
+        mkdir -p "$notes_dir"
+        nvim "$notes_dir/$*.md"
+        return
+    fi
+
+    _open_daily_note today
+}
+
+# open yesterday's daily note in yggdrasil
+function yesterday() {
+    _open_daily_note yesterday
 }
 
 # open a markdown file in vivaldi
