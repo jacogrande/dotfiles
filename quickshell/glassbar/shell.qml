@@ -177,9 +177,40 @@ ShellRoot {
     property bool btOn: false
     property int  btConnected: 0
     property bool dnd: false
+    // nordvpn: "none" = not installed (badge hidden) | "off" | "busy" | "on"
+    property string vpnState: "none"
+    property string vpnWhere: ""
     Timer {
         interval: 6000; running: true; repeat: true; triggeredOnStart: true
-        onTriggered: { netProc.running = true; btProc.running = true; dndProc.running = true; }
+        onTriggered: {
+            netProc.running = true; btProc.running = true; dndProc.running = true;
+            if (!vpnToggleProc.running) vpnProc.running = true;
+        }
+    }
+    Process {
+        id: vpnProc
+        command: ["sh", "-c", "command -v nordvpn >/dev/null || { echo NONE; exit; }; nordvpn status 2>/dev/null"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (vpnToggleProc.running) return;
+                if (text.indexOf("NONE") === 0) { root.vpnState = "none"; return; }
+                const st = (text.match(/Status:\s*(\w+)/) || [])[1] || "";
+                const city = (text.match(/City:\s*(.+)/) || [])[1] || "";
+                const ctry = (text.match(/Country:\s*(.+)/) || [])[1] || "";
+                root.vpnState = st === "Connected" ? "on" : st === "Connecting" ? "busy" : "off";
+                root.vpnWhere = root.vpnState === "on" ? (city || ctry).trim() : "";
+            }
+        }
+    }
+    Process {
+        id: vpnToggleProc
+        onExited: { vpnProc.running = true; }
+    }
+    function vpnToggle() {
+        if (vpnToggleProc.running || root.vpnState === "none") return;
+        vpnToggleProc.command = ["nordvpn", root.vpnState === "on" ? "disconnect" : "connect"];
+        root.vpnState = "busy";
+        vpnToggleProc.running = true;
     }
     Process {
         id: netProc
@@ -255,6 +286,8 @@ ShellRoot {
     }
     readonly property bool mediaPlaying: mediaPlayer !== null
         && mediaPlayer.playbackState === MprisPlaybackState.Playing
+    readonly property bool mediaPaused: mediaPlayer !== null
+        && mediaPlayer.playbackState === MprisPlaybackState.Paused
 
     // equalizer animation levels (decorative; swap for cava later if wanted)
     property var vizLevels: [0.4, 0.7, 0.3, 0.8, 0.5]
@@ -556,8 +589,9 @@ ShellRoot {
                 // click = play/pause, right-click = next track
                 Badge {
                     id: mediaBadge
-                    // only while actually playing — a paused player hides it
-                    visible: root.mediaPlaying
+                    // playing or paused (paused swaps the eq for a pause mark);
+                    // a stopped player hides it
+                    visible: (root.mediaPlaying || root.mediaPaused)
                         && (root.mediaPlayer.trackTitle || "") !== ""
                     width: mediaRow.implicitWidth + 24
                     hovered: mediaMa.containsMouse
@@ -582,9 +616,30 @@ ShellRoot {
                             }
                         }
 
-                        EqBars {
+                        Item {   // eq while playing, cross-fades to a pause mark
                             height: parent.height
-                            live: root.mediaPlaying
+                            width: eqBars.implicitWidth
+                            EqBars {
+                                id: eqBars
+                                height: parent.height
+                                live: root.mediaPlaying
+                                opacity: root.mediaPaused ? 0 : 1
+                                Behavior on opacity { NumberAnimation { duration: 160 } }
+                            }
+                            Row {
+                                anchors.centerIn: parent
+                                spacing: 4
+                                opacity: root.mediaPaused ? 1 : 0
+                                Behavior on opacity { NumberAnimation { duration: 160 } }
+                                Repeater {
+                                    model: 2
+                                    Rectangle {
+                                        width: 4; height: 13
+                                        radius: root.lookRadius >= 0 ? Math.min(root.lookRadius, 1.5) : 1.5
+                                        color: root.accentC
+                                    }
+                                }
+                            }
                         }
 
                         Column {
@@ -829,6 +884,15 @@ ShellRoot {
                                 : root.netKind === "ethernet" ? "󰈀" : "󰖪"
                             tint: root.netKind === "off" ? root.inkMuted : root.ink
                             onLeftClick: root.nmsg(["panel-toggle", "control-center", "network"])
+                        }
+                        IconButton {   // nordvpn (click = connect/disconnect)
+                            visible: root.vpnState !== "none"
+                            icon: root.vpnState === "on" ? "󰦝" : root.vpnState === "busy" ? "󰒙" : "󰦞"
+                            tint: root.vpnState === "on" ? root.mint
+                                : root.vpnState === "busy" ? root.warn : root.inkMuted
+                            label: root.vpnState === "busy" ? "…" : root.vpnWhere
+                            onLeftClick: root.vpnToggle()
+                            onRightClick: Quickshell.execDetached(["kitty", "--hold", "nordvpn", "status"])
                         }
                         IconButton {   // bluetooth
                             icon: !root.btOn ? "󰂲" : (root.btConnected > 0 ? "󰂱" : "󰂯")
