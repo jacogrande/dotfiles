@@ -61,9 +61,8 @@ keymap:
       # zoom
       Super-minus: C-minus
       Super-equal: C-equal
-      # tab cycling (Cmd+Shift+[ / ]) and history (Cmd+[ / ])
-      Super-Shift-leftbrace: C-Shift-tab
-      Super-Shift-rightbrace: C-tab
+      # history (Cmd+[ / ]). Cmd+Shift+[ / ] is left to Hyprland, which
+      # cycles windows on the workspace (use Ctrl+Tab for browser tabs)
       Super-leftbrace: M-left
       Super-rightbrace: M-right
       # files & documents

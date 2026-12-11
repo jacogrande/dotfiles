@@ -21,7 +21,6 @@ Three layers make this work:
 | `Cmd+←/→`, `Cmd+↑/↓` | line start/end, document top/bottom |
 | `Option+←/→` | jump by word |
 | `Cmd+Backspace`, `Option+Backspace` | delete line / word |
-| `Cmd+Shift+[ / ]` | previous / next tab |
 | `Cmd+[ / ]` | back / forward |
 | `Cmd+.` | cancel (Esc) |
 
@@ -50,6 +49,7 @@ Three layers make this work:
 | `Cmd+Escape` | force-kill (click a window) |
 | `Cmd+Alt+Space` | toggle floating |
 | `Cmd+Alt+←→↑↓` | focus window in direction |
+| `Cmd+Shift+]` / `Cmd+Shift+[` | next / previous window on this workspace (like kitty `Cmd+]`/`[` for panes) |
 | `Cmd+Alt+Shift+←→↑↓` | move window in direction |
 | `Ctrl+Cmd+Shift+←/→` | send window to prev/next workspace |
 | `Ctrl+Cmd+Shift+1…3` | send window to workspace n (this monitor) |
