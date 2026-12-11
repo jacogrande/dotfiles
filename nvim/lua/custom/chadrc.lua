@@ -1,4 +1,4 @@
 ---@type ChadrcConfig 
  local M = {}
- M.ui = {theme = 'rosepine'}
+ M.ui = {theme = 'vscode_dark'}
  return M

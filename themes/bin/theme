@@ -117,7 +117,7 @@ publish_kitty_look() {  # <dir> — structural kitty fragment (opacity, padding)
     if [ -f "$1/kitty-look.conf" ]; then
         cp "$1/kitty-look.conf" "$tmp"
     else
-        printf '# theme look: baseline\nbackground_opacity 0.96\nwindow_padding_width 16\ntab_bar_style powerline\ntab_powerline_style round\n' > "$tmp"
+        printf '# theme look: baseline\nbackground_opacity 0.96\nwindow_padding_width 16 16 16 0\ntab_bar_style custom\ntab_powerline_style round\n' > "$tmp"
     fi
     mv -T "$tmp" "$out"
     "$THEME_PKILL" -USR1 -x kitty 2>/dev/null || true
